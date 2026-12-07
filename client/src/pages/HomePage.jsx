@@ -242,7 +242,7 @@ export default function HomePage() {
               <form onSubmit={handleStartCounselingClick} className="space-y-5">
                 <div>
                   <h3 className="font-extrabold text-xl text-[#0C2340]">
-                    {isEditingProfile ? 'Perbarui Profil Siswa' : 'Mulai Konseling Santai'}
+                    {isEditingProfile ? 'Perbarui Profil Siswa' : 'Mulai bicara dengan SociaCare'}
                   </h3>
                   <p className="text-xs sm:text-sm text-[#3E5771] mt-1 leading-relaxed">
                     Ketik nama panggilanmu agar percakapan terasa hangat dan personal.
@@ -332,7 +332,7 @@ export default function HomePage() {
                       </>
                     ) : (
                       <>
-                        <span>Mulai Konseling Sekarang</span>
+                        <span>Bicara dengan SociaCare</span>
                         <ArrowRight size={18} />
                       </>
                     )}
