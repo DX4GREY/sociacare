@@ -274,26 +274,37 @@ export default function TeacherPortal() {
   async function loadAllData() {
     setLoadingData(true);
     try {
+      const safeJson = async (res) => {
+        if (!res) return {};
+        try {
+          return await res.json();
+        } catch {
+          return {};
+        }
+      };
+
       const [usersRes, sessRes, bkRes, photosRes, reportsRes, extrasRes] = await Promise.all([
         fetch('/api/admin/users', { headers: authHeaders() }),
         fetch('/api/admin/sessions', { headers: authHeaders() }),
         fetch('/api/admin/counselor-requests', { headers: authHeaders() }),
         fetch('/api/admin/photos', { headers: authHeaders() }),
-        fetch('/api/admin/counseling-reports', { headers: authHeaders() }),
+        fetch('/api/admin/counseling-reports', { headers: authHeaders() }).catch(() => null),
         fetch('/api/content/extras'),
       ]);
 
-      if (usersRes.status === 401) {
+      if (usersRes.status === 401 || sessRes.status === 401) {
         handleTeacherLogout();
         return;
       }
 
-      const usersData = await usersRes.json();
-      const sessData = await sessRes.json();
-      const bkData = await bkRes.json();
-      const photosData = await photosRes.json();
-      const reportsData = await reportsRes.json();
-      const extrasData = await extrasRes.json();
+      const [usersData, sessData, bkData, photosData, reportsData, extrasData] = await Promise.all([
+        safeJson(usersRes),
+        safeJson(sessRes),
+        safeJson(bkRes),
+        safeJson(photosRes),
+        safeJson(reportsRes),
+        safeJson(extrasRes),
+      ]);
 
       if (usersData.users) setStudents(usersData.users);
       if (sessData.sessions) setSessions(sessData.sessions);
@@ -302,9 +313,13 @@ export default function TeacherPortal() {
       if (reportsData.reports) setCounselingReports(reportsData.reports);
       if (extrasData.articles) setContentArticles(extrasData.articles);
       if (extrasData.videos) setContentVideos(extrasData.videos);
+
+      if (!usersRes.ok || !sessRes.ok) {
+        showNotification('error', usersData.error || sessData.error || 'Sebagian data portal gagal dimuat.');
+      }
     } catch (err) {
       console.error('Error loading teacher data:', err);
-      showNotification('error', 'Gagal memuat data portal.');
+      showNotification('error', 'Gagal memuat data portal. Pastikan server backend sudah berjalan.');
     } finally {
       setLoadingData(false);
     }

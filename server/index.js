@@ -2861,6 +2861,11 @@ app.get('/api/users/:userId/counseling-dates', async (req, res) => {
   }
 });
 
+// Return JSON 404 for unknown /api routes
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Endpoint API tidak ditemukan: ${req.method} ${req.originalUrl}` });
+});
+
 // Serve built React frontend in production (including /admin route)
 const clientDist = path.join(__dirname, '../client/dist');
 app.use(express.static(clientDist));
