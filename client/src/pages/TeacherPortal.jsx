@@ -32,7 +32,26 @@ import {
   Play,
   Tv,
   Sparkles,
+  ClipboardList,
+  Printer,
+  Lock,
 } from 'lucide-react';
+
+function formatCounselingDateID(dateStr) {
+  if (!dateStr) return '-';
+  try {
+    const d = new Date(dateStr.includes('T') ? dateStr : `${dateStr}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return dateStr;
+    return new Intl.DateTimeFormat('id-ID', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    }).format(d);
+  } catch {
+    return dateStr;
+  }
+}
 
 export default function TeacherPortal() {
   const navigate = useNavigate();
@@ -65,7 +84,25 @@ export default function TeacherPortal() {
   const [contentArticles, setContentArticles] = useState([]);
   const [contentVideos, setContentVideos] = useState([]);
   const [referencePhotos, setReferencePhotos] = useState([]);
+  const [counselingReports, setCounselingReports] = useState([]);
   const [loadingData, setLoadingData] = useState(false);
+
+  // Counseling Reports filter & modal state
+  const [reportSearch, setReportSearch] = useState('');
+  const [reportStatusFilter, setReportStatusFilter] = useState('all');
+  const [savingReport, setSavingReport] = useState(false);
+  const [reportModal, setReportModal] = useState({
+    show: false,
+    mode: 'create',
+    id: null,
+    userId: '',
+    counselingDate: new Date().toISOString().slice(0, 10),
+    topicTitle: 'Konseling Individual',
+    summary: '',
+    resultNotes: '',
+    followUp: '',
+    status: 'Selesai',
+  });
 
   // Filters
   const [studentSearch, setStudentSearch] = useState('');
@@ -176,6 +213,7 @@ export default function TeacherPortal() {
         emergency: 'Pusat Gawat Darurat — Portal Guru BK | SociaCare',
         students: 'Aktivitas & Chat Siswa — Portal Guru BK | SociaCare',
         requests: 'Permintaan Tatap Muka — Portal Guru BK | SociaCare',
+        reports: 'Laporan Hasil Konseling — Portal Guru BK | SociaCare',
         articles: 'Manajemen Artikel — Portal Guru BK | SociaCare',
         videos: 'Manajemen Video — Portal Guru BK | SociaCare',
         resources: 'Materi Foto & Referensi AI — Portal Guru BK | SociaCare',
@@ -230,16 +268,18 @@ export default function TeacherPortal() {
     setContentArticles([]);
     setContentVideos([]);
     setReferencePhotos([]);
+    setCounselingReports([]);
   }
 
   async function loadAllData() {
     setLoadingData(true);
     try {
-      const [usersRes, sessRes, bkRes, photosRes, extrasRes] = await Promise.all([
+      const [usersRes, sessRes, bkRes, photosRes, reportsRes, extrasRes] = await Promise.all([
         fetch('/api/admin/users', { headers: authHeaders() }),
         fetch('/api/admin/sessions', { headers: authHeaders() }),
         fetch('/api/admin/counselor-requests', { headers: authHeaders() }),
         fetch('/api/admin/photos', { headers: authHeaders() }),
+        fetch('/api/admin/counseling-reports', { headers: authHeaders() }),
         fetch('/api/content/extras'),
       ]);
 
@@ -252,12 +292,14 @@ export default function TeacherPortal() {
       const sessData = await sessRes.json();
       const bkData = await bkRes.json();
       const photosData = await photosRes.json();
+      const reportsData = await reportsRes.json();
       const extrasData = await extrasRes.json();
 
       if (usersData.users) setStudents(usersData.users);
       if (sessData.sessions) setSessions(sessData.sessions);
       if (bkData.requests) setCounselorRequests(bkData.requests);
       if (photosData.photos) setReferencePhotos(photosData.photos);
+      if (reportsData.reports) setCounselingReports(reportsData.reports);
       if (extrasData.articles) setContentArticles(extrasData.articles);
       if (extrasData.videos) setContentVideos(extrasData.videos);
     } catch (err) {
@@ -266,6 +308,153 @@ export default function TeacherPortal() {
     } finally {
       setLoadingData(false);
     }
+  }
+
+  // Counseling Reports CRUD Handlers
+  function openCreateReportModal(preselectedUserId = '') {
+    setReportModal({
+      show: true,
+      mode: 'create',
+      id: null,
+      userId: preselectedUserId ? String(preselectedUserId) : '',
+      counselingDate: new Date().toISOString().slice(0, 10),
+      topicTitle: 'Konseling Individual',
+      summary: '',
+      resultNotes: '',
+      followUp: '',
+      status: 'Selesai',
+    });
+  }
+
+  function openEditReportModal(rep) {
+    setReportModal({
+      show: true,
+      mode: 'edit',
+      id: rep.id,
+      userId: String(rep.user_id || ''),
+      counselingDate: rep.counseling_date || new Date().toISOString().slice(0, 10),
+      topicTitle: rep.topic_title || 'Konseling Individual',
+      summary: rep.summary || '',
+      resultNotes: rep.result_notes || '',
+      followUp: rep.follow_up || '',
+      status: rep.status || 'Selesai',
+    });
+  }
+
+  async function handleSaveReport(e) {
+    e.preventDefault();
+    if (!reportModal.userId || !reportModal.counselingDate || !reportModal.resultNotes.trim()) {
+      showNotification('error', 'Siswa, tanggal konseling, dan hasil konseling wajib diisi.');
+      return;
+    }
+    setSavingReport(true);
+    try {
+      const isEdit = reportModal.mode === 'edit' && reportModal.id;
+      const endpoint = isEdit
+        ? `/api/admin/counseling-reports/${reportModal.id}`
+        : '/api/admin/counseling-reports';
+      const res = await fetch(endpoint, {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          userId: Number(reportModal.userId),
+          counselingDate: reportModal.counselingDate,
+          topicTitle: reportModal.topicTitle,
+          summary: reportModal.summary,
+          resultNotes: reportModal.resultNotes,
+          followUp: reportModal.followUp,
+          status: reportModal.status,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showNotification(
+          'success',
+          isEdit
+            ? 'Laporan hasil konseling berhasil diperbarui!'
+            : 'Laporan hasil konseling berhasil disimpan!'
+        );
+        setReportModal((prev) => ({ ...prev, show: false }));
+        await loadAllData();
+      } else {
+        showNotification('error', data.error || 'Gagal menyimpan laporan konseling.');
+      }
+    } catch (err) {
+      showNotification('error', err.message);
+    } finally {
+      setSavingReport(false);
+    }
+  }
+
+  async function handleDeleteReport(id, studentName) {
+    if (
+      !window.confirm(
+        `Yakin ingin menghapus laporan hasil konseling untuk "${studentName || 'siswa ini'}"?`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/admin/counseling-reports/${id}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
+      if (res.ok) {
+        showNotification('success', 'Laporan hasil konseling berhasil dihapus.');
+        await loadAllData();
+      } else {
+        showNotification('error', 'Gagal menghapus laporan hasil konseling.');
+      }
+    } catch (err) {
+      showNotification('error', err.message);
+    }
+  }
+
+  function handlePrintReport(rep) {
+    const win = window.open('', '_blank', 'width=800,height=900');
+    if (!win) return;
+    const esc = (s) =>
+      String(s || '-')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br/>');
+    win.document.write(`
+      <html>
+        <head>
+          <title>Laporan Hasil Konseling - ${esc(rep.student_name)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; color: #1e293b; padding: 32px; line-height: 1.6; }
+            h1 { font-size: 20px; margin: 0 0 4px; color: #163a5f; }
+            .sub { font-size: 12px; color: #64748b; margin-bottom: 20px; border-bottom: 2px solid #1e5fa8; padding-bottom: 12px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px; }
+            td { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+            td.label { width: 180px; font-weight: bold; color: #334155; }
+            .box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin-bottom: 14px; background: #f8fafc; }
+            .box h3 { margin: 0 0 6px; font-size: 13px; color: #1e5fa8; text-transform: uppercase; }
+            .conf { font-size: 11px; color: #b91c1c; font-weight: bold; margin-top: 24px; }
+          </style>
+        </head>
+        <body>
+          <h1>LAPORAN HASIL KONSELING BIMBINGAN KONSELING (BK)</h1>
+          <div class="sub">Dokumen Rahasia Guru BK • SociaCare</div>
+          <table>
+            <tr><td class="label">Nama Siswa</td><td>${esc(rep.student_name)} ${rep.student_class ? `(${esc(rep.student_class)})` : ''}</td></tr>
+            <tr><td class="label">Tanggal Konseling</td><td>${esc(formatCounselingDateID(rep.counseling_date))}</td></tr>
+            <tr><td class="label">Topik / Layanan</td><td>${esc(rep.topic_title)}</td></tr>
+            <tr><td class="label">Status</td><td>${esc(rep.status)}</td></tr>
+            <tr><td class="label">Guru BK Pencatat</td><td>${esc(rep.teacher_name)}</td></tr>
+          </table>
+          <div class="box"><h3>Ringkasan Permasalahan</h3><div>${esc(rep.summary)}</div></div>
+          <div class="box"><h3>Hasil & Catatan Konseling</h3><div>${esc(rep.result_notes)}</div></div>
+          <div class="box"><h3>Rekomendasi / Tindak Lanjut</h3><div>${esc(rep.follow_up)}</div></div>
+          <div class="conf">RAHASIA: Dokumen ini khusus untuk arsip Bimbingan Konseling dan tidak ditampilkan kepada siswa.</div>
+        </body>
+      </html>
+    `);
+    win.document.close();
+    win.focus();
+    setTimeout(() => win.print(), 250);
   }
 
   // Load chat session transcript
@@ -1160,6 +1349,22 @@ export default function TeacherPortal() {
 
           <button
             type="button"
+            onClick={() => setActiveTab('reports')}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition whitespace-nowrap cursor-pointer ${
+              activeTab === 'reports'
+                ? 'bg-[#1E5FA8] text-white shadow-xs'
+                : 'text-[#163A5F] hover:bg-white/60'
+            }`}
+          >
+            <ClipboardList size={16} />
+            <span>Laporan Konseling</span>
+            <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded-full">
+              {counselingReports.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('articles')}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition whitespace-nowrap cursor-pointer ${
               activeTab === 'articles'
@@ -1682,6 +1887,203 @@ export default function TeacherPortal() {
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* TAB: LAPORAN HASIL KONSELING GURU BK (RAHASIA)                     */}
+        {/* =================================================================== */}
+        {activeTab === 'reports' && (
+          <div className="space-y-6">
+            <div className="bg-white border border-[#C5DDF6] rounded-3xl p-5 sm:p-6 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-extrabold text-lg sm:text-xl text-[#163A5F] flex items-center gap-2">
+                  <ClipboardList size={22} className="text-[#1E5FA8]" />
+                  <span>Laporan Hasil Konseling Siswa</span>
+                </h2>
+                <p className="text-xs sm:text-sm text-[#4A6382] mt-1 flex items-center gap-1.5">
+                  <Lock size={13} className="text-amber-600 shrink-0" />
+                  <span>
+                    Bersifat rahasia khusus Guru BK. Di halaman siswa hanya tampil tanggal riwayat konseling saja.
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openCreateReportModal()}
+                className="bg-[#1E5FA8] hover:bg-[#15467E] text-white font-extrabold text-xs sm:text-sm px-5 py-3 rounded-2xl transition shadow-xs flex items-center gap-2 cursor-pointer self-start md:self-auto shrink-0"
+              >
+                <Plus size={16} />
+                <span>Buat Laporan Konseling</span>
+              </button>
+            </div>
+
+            {/* Search & Status Filter */}
+            <div className="bg-white border border-[#C5DDF6] rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={reportSearch}
+                  onChange={(e) => setReportSearch(e.target.value)}
+                  placeholder="Cari nama siswa, kelas, topik, atau isi laporan..."
+                  className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl pl-10 pr-4 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {['all', 'Selesai', 'Perlu Tindak Lanjut', 'Dalam Pemantauan'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setReportStatusFilter(st)}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      reportStatusFilter === st
+                        ? 'bg-[#1E5FA8] text-white'
+                        : 'bg-[#F0F7FF] text-[#163A5F] hover:bg-[#DCEBFA]'
+                    }`}
+                  >
+                    {st === 'all' ? 'Semua Status' : st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Reports List */}
+            {(() => {
+              const q = reportSearch.trim().toLowerCase();
+              const filtered = counselingReports.filter((r) => {
+                const matchStatus =
+                  reportStatusFilter === 'all' || r.status === reportStatusFilter;
+                const matchQuery =
+                  !q ||
+                  String(r.student_name || '').toLowerCase().includes(q) ||
+                  String(r.student_class || '').toLowerCase().includes(q) ||
+                  String(r.topic_title || '').toLowerCase().includes(q) ||
+                  String(r.summary || '').toLowerCase().includes(q) ||
+                  String(r.result_notes || '').toLowerCase().includes(q);
+                return matchStatus && matchQuery;
+              });
+
+              if (filtered.length === 0) {
+                return (
+                  <div className="bg-white border border-[#C5DDF6] rounded-3xl p-12 text-center text-slate-400 text-xs sm:text-sm space-y-3">
+                    <ClipboardList size={36} className="mx-auto text-slate-300" />
+                    <p className="font-semibold text-[#4A6382]">
+                      {counselingReports.length === 0
+                        ? 'Belum ada laporan hasil konseling yang dicatat.'
+                        : 'Tidak ada laporan yang cocok dengan filter pencarian.'}
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {filtered.map((rep) => {
+                    const statusStyle =
+                      rep.status === 'Perlu Tindak Lanjut'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : rep.status === 'Dalam Pemantauan'
+                        ? 'bg-purple-50 text-purple-800 border-purple-200'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+
+                    return (
+                      <div
+                        key={rep.id}
+                        className="bg-white border border-[#C5DDF6] rounded-3xl p-5 shadow-2xs space-y-3.5 flex flex-col justify-between"
+                      >
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2 mb-1">
+                                <span
+                                  className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${statusStyle}`}
+                                >
+                                  {rep.status || 'Selesai'}
+                                </span>
+                                <span className="text-[11px] font-bold text-[#1E5FA8] inline-flex items-center gap-1">
+                                  <Calendar size={12} />
+                                  {formatCounselingDateID(rep.counseling_date)}
+                                </span>
+                              </div>
+                              <h3 className="font-extrabold text-base text-[#163A5F]">
+                                {rep.student_name || `Siswa #${rep.user_id}`}
+                                {rep.student_class ? (
+                                  <span className="text-xs font-semibold text-[#4A6382] ml-1.5">
+                                    ({rep.student_class})
+                                  </span>
+                                ) : null}
+                              </h3>
+                              <div className="text-xs font-bold text-[#4A6382]">
+                                Topik: {rep.topic_title} • Pencatat: {rep.teacher_name || 'Guru BK'}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handlePrintReport(rep)}
+                                className="p-2 rounded-xl bg-[#F0F7FF] hover:bg-[#DCEBFA] text-[#1E5FA8] transition cursor-pointer"
+                                title="Cetak Laporan"
+                              >
+                                <Printer size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditReportModal(rep)}
+                                className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 transition cursor-pointer"
+                                title="Edit Laporan"
+                              >
+                                <Edit3 size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteReport(rep.id, rep.student_name)}
+                                className="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 transition cursor-pointer"
+                                title="Hapus Laporan"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {rep.summary && (
+                            <div className="bg-[#F8FBFF] border border-[#E3EFFC] rounded-2xl p-3 text-xs space-y-1">
+                              <div className="font-extrabold text-[#184B78] uppercase text-[10px] tracking-wider">
+                                Ringkasan Permasalahan
+                              </div>
+                              <p className="text-[#243B55] whitespace-pre-line leading-relaxed">
+                                {rep.summary}
+                              </p>
+                            </div>
+                          )}
+
+                          <div className="bg-[#F0F7FF] border border-[#C5DDF6] rounded-2xl p-3 text-xs space-y-1">
+                            <div className="font-extrabold text-[#1E5FA8] uppercase text-[10px] tracking-wider">
+                              Hasil & Catatan Konseling
+                            </div>
+                            <p className="text-[#163A5F] whitespace-pre-line leading-relaxed font-medium">
+                              {rep.result_notes}
+                            </p>
+                          </div>
+
+                          {rep.follow_up && (
+                            <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3 text-xs space-y-1">
+                              <div className="font-extrabold text-emerald-800 uppercase text-[10px] tracking-wider">
+                                Rencana Tindak Lanjut
+                              </div>
+                              <p className="text-emerald-950 whitespace-pre-line leading-relaxed">
+                                {rep.follow_up}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -2701,6 +3103,175 @@ export default function TeacherPortal() {
                   className="bg-[#1E5FA8] hover:bg-[#15467E] text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
                 >
                   {savingVideo ? 'Menyimpan...' : videoModal.mode === 'edit' ? 'Simpan Perubahan' : 'Terbitkan Video'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: BUAT / EDIT LAPORAN HASIL KONSELING                            */}
+      {/* ===================================================================== */}
+      {reportModal.show && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setReportModal((prev) => ({ ...prev, show: false }))}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 sm:p-7 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#F0F7FF] pb-3">
+              <div className="flex items-center gap-2 text-[#163A5F] font-extrabold text-base sm:text-lg">
+                <ClipboardList size={22} className="text-[#1E5FA8]" />
+                <span>
+                  {reportModal.mode === 'edit'
+                    ? 'Edit Laporan Hasil Konseling'
+                    : 'Catat Laporan Hasil Konseling Baru'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportModal((prev) => ({ ...prev, show: false }))}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-900 flex items-center gap-2">
+              <Lock size={14} className="text-amber-600 shrink-0" />
+              <span>
+                Catatan hasil konseling ini <strong>bersifat rahasia</strong>. Di akun siswa hanya akan tercatat <strong>tanggal konselingnya</strong> saja.
+              </span>
+            </div>
+
+            <form onSubmit={handleSaveReport} className="space-y-4 text-xs sm:text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                    Pilih Siswa *
+                  </label>
+                  <select
+                    required
+                    value={reportModal.userId}
+                    onChange={(e) => setReportModal({ ...reportModal, userId: e.target.value })}
+                    className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                  >
+                    <option value="">-- Pilih Siswa --</option>
+                    {students.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name} {st.class_name ? `(${st.class_name})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                    Tanggal Konseling *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={reportModal.counselingDate}
+                    onChange={(e) =>
+                      setReportModal({ ...reportModal, counselingDate: e.target.value })
+                    }
+                    className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                    Topik / Jenis Layanan
+                  </label>
+                  <input
+                    type="text"
+                    value={reportModal.topicTitle}
+                    onChange={(e) => setReportModal({ ...reportModal, topicTitle: e.target.value })}
+                    placeholder="Contoh: Konseling Individual / Hubungan Pertemanan"
+                    className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                    Status Penanganan
+                  </label>
+                  <select
+                    value={reportModal.status}
+                    onChange={(e) => setReportModal({ ...reportModal, status: e.target.value })}
+                    className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                  >
+                    <option value="Selesai">Selesai</option>
+                    <option value="Perlu Tindak Lanjut">Perlu Tindak Lanjut</option>
+                    <option value="Dalam Pemantauan">Dalam Pemantauan</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                  Ringkasan Permasalahan / Keluhan Siswa:
+                </label>
+                <textarea
+                  rows={3}
+                  value={reportModal.summary}
+                  onChange={(e) => setReportModal({ ...reportModal, summary: e.target.value })}
+                  placeholder="Uraikan secara ringkas latar belakang atau keluhan utama siswa..."
+                  className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                  Hasil & Catatan Konseling *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={reportModal.resultNotes}
+                  onChange={(e) => setReportModal({ ...reportModal, resultNotes: e.target.value })}
+                  placeholder="Catat hasil observasi, respons siswa, dan kesimpulan dari sesi konseling..."
+                  className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1E3A5F] mb-1">
+                  Rencana Tindak Lanjut / Rekomendasi (Opsional):
+                </label>
+                <textarea
+                  rows={3}
+                  value={reportModal.followUp}
+                  onChange={(e) => setReportModal({ ...reportModal, followUp: e.target.value })}
+                  placeholder="Contoh: Jadwalkan sesi evaluasi 2 minggu lagi, koordinasi wali kelas, dll..."
+                  className="w-full bg-[#F4F9FF] border border-[#C5DDF6] rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#163A5F] focus:outline-none focus:border-[#1E5FA8]"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportModal((prev) => ({ ...prev, show: false }))}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingReport}
+                  className="bg-[#1E5FA8] hover:bg-[#15467E] disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-xs transition cursor-pointer"
+                >
+                  {savingReport
+                    ? 'Menyimpan...'
+                    : reportModal.mode === 'edit'
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Laporan'}
                 </button>
               </div>
             </form>

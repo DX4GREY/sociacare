@@ -191,3 +191,19 @@ CREATE TABLE IF NOT EXISTS admin_announcement_views (
     UNIQUE(announcement_id, viewer_type, viewer_id),
     FOREIGN KEY (announcement_id) REFERENCES admin_announcements(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS counseling_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    teacher_id INTEGER DEFAULT NULL,
+    teacher_name VARCHAR(120) DEFAULT 'Guru BK',
+    counseling_date VARCHAR(30) NOT NULL,
+    topic_title VARCHAR(150) NOT NULL DEFAULT 'Konseling Individual',
+    summary TEXT DEFAULT '',
+    result_notes TEXT NOT NULL,
+    follow_up TEXT DEFAULT '',
+    status VARCHAR(40) DEFAULT 'Selesai',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);

@@ -22,6 +22,7 @@ import {
   Play,
   Tv,
   Clock,
+  Calendar,
   X,
   Sparkles,
 } from 'lucide-react';
@@ -49,6 +50,43 @@ export default function ExtrasPage() {
   const [selectedVideo, setSelectedVideo] = useState(null);
   const [chatInput, setChatInput] = useState('');
   const [discussingLoading, setDiscussingLoading] = useState(false);
+  const [counselingDates, setCounselingDates] = useState([]);
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setCounselingDates([]);
+      return;
+    }
+    const devToken = localStorage.getItem('sociacare_device_token') || '';
+    if (!devToken) return;
+
+    fetch(`/api/users/${currentUser.id}/counseling-dates`, {
+      headers: { 'x-device-token': devToken },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && Array.isArray(data.dates)) {
+          setCounselingDates(data.dates);
+        }
+      })
+      .catch(() => {});
+  }, [currentUser?.id]);
+
+  function formatStudentCounselingDate(dateStr) {
+    if (!dateStr) return '-';
+    try {
+      const d = new Date(dateStr.includes('T') ? dateStr : `${dateStr}T00:00:00`);
+      if (Number.isNaN(d.getTime())) return dateStr;
+      return new Intl.DateTimeFormat('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }).format(d);
+    } catch {
+      return dateStr;
+    }
+  }
 
   function mapCategoryToTopicId(cat = '') {
     const c = String(cat).toLowerCase();
@@ -961,6 +999,32 @@ export default function ExtrasPage() {
                     </div>
                   ))
                 )}
+
+                {/* Riwayat Tanggal Konseling BK (Hanya menampilkan tanggal saja) */}
+                {counselingDates.length > 0 && (
+                  <div className="mt-5 bg-white border border-[#C5DDF6] rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-extrabold text-xs sm:text-sm text-[#163A5F] flex items-center gap-1.5">
+                        <Calendar size={15} className="text-[#1E5FA8]" />
+                        <span>Riwayat Tanggal Konseling BK</span>
+                      </h4>
+                      <span className="text-[11px] font-bold bg-[#E8F2FC] text-[#1E5FA8] px-2.5 py-0.5 rounded-full">
+                        {counselingDates.length} Sesi
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {counselingDates.map((item) => (
+                        <span
+                          key={item.id}
+                          className="inline-flex items-center gap-1.5 bg-[#F4F9FF] border border-[#C5DDF6] text-[#163A5F] text-xs font-bold px-3 py-1.5 rounded-xl"
+                        >
+                          <Calendar size={12} className="text-[#1E5FA8]" />
+                          <span>{formatStudentCounselingDate(item.counseling_date)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -982,6 +1046,31 @@ export default function ExtrasPage() {
                 🕒 Riwayat Chat
               </span>
             </div>
+
+            {counselingDates.length > 0 && (
+              <div className="mb-5 bg-white border border-[#C5DDF6] rounded-2xl p-4 sm:p-5 space-y-2.5 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-xs sm:text-sm text-[#163A5F] flex items-center gap-1.5">
+                    <Calendar size={15} className="text-[#1E5FA8]" />
+                    <span>Tanggal Konseling BK Terakhir</span>
+                  </span>
+                  <span className="text-[11px] font-bold bg-[#E8F2FC] text-[#1E5FA8] px-2.5 py-0.5 rounded-full">
+                    {counselingDates.length} Sesi
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {counselingDates.map((item) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1.5 bg-[#F4F9FF] border border-[#C5DDF6] text-[#163A5F] text-xs font-bold px-3 py-1.5 rounded-xl"
+                    >
+                      <Calendar size={12} className="text-[#1E5FA8]" />
+                      <span>{formatStudentCounselingDate(item.counseling_date)}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {userSessions.length === 0 ? (
               <div className="flex-1 bg-white/80 border border-[#C5DDF6] rounded-3xl p-10 flex flex-col items-center justify-center text-center">

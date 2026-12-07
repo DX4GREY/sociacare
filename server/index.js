@@ -2717,6 +2717,150 @@ app.post('/api/announcements/:id/view', async (req, res) => {
   }
 });
 
+// ============================================================================
+// LAPORAN HASIL KONSELING GURU BK (RAHASIA) & TANGGAL KONSELING SISWA
+// ============================================================================
+
+// 1. Guru BK / Admin: Ambil semua laporan hasil konseling
+app.get('/api/admin/counseling-reports', requireTeacherOrAdmin, async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT r.*, u.name AS student_name, u.class_name AS student_class, u.avatar_style AS student_avatar
+      FROM counseling_reports r
+      LEFT JOIN users u ON u.id = r.user_id
+      ORDER BY r.counseling_date DESC, r.id DESC
+    `);
+    res.json({ reports: result.rows });
+  } catch (err) {
+    addServerLog('ERROR', `get counseling reports error: ${err.message}`);
+    res.status(500).json({ error: 'Gagal memuat laporan hasil konseling.' });
+  }
+});
+
+// 2. Guru BK / Admin: Tambah laporan hasil konseling baru
+app.post('/api/admin/counseling-reports', requireTeacherOrAdmin, async (req, res) => {
+  try {
+    const userId = Number(req.body?.userId || 0);
+    const counselingDate = String(req.body?.counselingDate || '').trim().slice(0, 30);
+    const topicTitle = String(req.body?.topicTitle || 'Konseling Individual').trim().slice(0, 150);
+    const summary = String(req.body?.summary || '').trim().slice(0, 4000);
+    const resultNotes = String(req.body?.resultNotes || '').trim().slice(0, 6000);
+    const followUp = String(req.body?.followUp || '').trim().slice(0, 4000);
+    const status = String(req.body?.status || 'Selesai').trim().slice(0, 40);
+
+    if (!userId || !counselingDate || !resultNotes) {
+      return res.status(400).json({
+        error: 'Siswa, tanggal konseling, dan hasil konseling wajib diisi.',
+      });
+    }
+
+    const userRes = await query(`SELECT id, name FROM users WHERE id = $1 LIMIT 1`, [userId]);
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+    }
+
+    const teacherId = req.user?.teacherId ? Number(req.user.teacherId) : null;
+    const teacherName = String(req.user?.name || req.user?.username || 'Guru BK').slice(0, 120);
+
+    const insertRes = await query(
+      `INSERT INTO counseling_reports
+        (user_id, teacher_id, teacher_name, counseling_date, topic_title, summary, result_notes, follow_up, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING *`,
+      [userId, teacherId, teacherName, counselingDate, topicTitle, summary, resultNotes, followUp, status]
+    );
+
+    addServerLog(
+      'TEACHER',
+      `${teacherName} mencatat laporan hasil konseling untuk ${userRes.rows[0].name} (Tgl: ${counselingDate}).`
+    );
+    res.status(201).json({ ok: true, report: insertRes.rows[0] });
+  } catch (err) {
+    addServerLog('ERROR', `create counseling report error: ${err.message}`);
+    res.status(500).json({ error: 'Gagal menyimpan laporan hasil konseling.' });
+  }
+});
+
+// 3. Guru BK / Admin: Edit laporan hasil konseling
+app.put('/api/admin/counseling-reports/:id', requireTeacherOrAdmin, async (req, res) => {
+  try {
+    const reportId = Number(req.params.id);
+    const userId = Number(req.body?.userId || 0);
+    const counselingDate = String(req.body?.counselingDate || '').trim().slice(0, 30);
+    const topicTitle = String(req.body?.topicTitle || 'Konseling Individual').trim().slice(0, 150);
+    const summary = String(req.body?.summary || '').trim().slice(0, 4000);
+    const resultNotes = String(req.body?.resultNotes || '').trim().slice(0, 6000);
+    const followUp = String(req.body?.followUp || '').trim().slice(0, 4000);
+    const status = String(req.body?.status || 'Selesai').trim().slice(0, 40);
+
+    if (!userId || !counselingDate || !resultNotes) {
+      return res.status(400).json({
+        error: 'Siswa, tanggal konseling, dan hasil konseling wajib diisi.',
+      });
+    }
+
+    await query(
+      `UPDATE counseling_reports
+       SET user_id = $1,
+           counseling_date = $2,
+           topic_title = $3,
+           summary = $4,
+           result_notes = $5,
+           follow_up = $6,
+           status = $7,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $8`,
+      [userId, counselingDate, topicTitle, summary, resultNotes, followUp, status, reportId]
+    );
+
+    addServerLog('TEACHER', `Laporan hasil konseling ID #${reportId} diperbarui.`);
+    res.json({ ok: true });
+  } catch (err) {
+    addServerLog('ERROR', `update counseling report error: ${err.message}`);
+    res.status(500).json({ error: 'Gagal memperbarui laporan hasil konseling.' });
+  }
+});
+
+// 4. Guru BK / Admin: Hapus laporan hasil konseling
+app.delete('/api/admin/counseling-reports/:id', requireTeacherOrAdmin, async (req, res) => {
+  try {
+    const reportId = Number(req.params.id);
+    await query(`DELETE FROM counseling_reports WHERE id = $1`, [reportId]);
+    addServerLog('TEACHER', `Laporan hasil konseling ID #${reportId} dihapus.`);
+    res.json({ ok: true });
+  } catch (err) {
+    addServerLog('ERROR', `delete counseling report error: ${err.message}`);
+    res.status(500).json({ error: 'Gagal menghapus laporan hasil konseling.' });
+  }
+});
+
+// 5. Siswa / Client: HANYA mengambil tanggal riwayat konseling (TANPA isi laporan rahasia)
+app.get('/api/users/:userId/counseling-dates', async (req, res) => {
+  try {
+    const userId = Number(req.params.userId || 0);
+    const deviceToken = String(
+      req.headers['x-device-token'] || req.query.deviceToken || ''
+    ).trim();
+
+    const student = await verifyUserOwnership(userId, deviceToken);
+    if (!student) {
+      return res.status(401).json({ error: 'Autentikasi siswa diperlukan.' });
+    }
+
+    // Privasi ketat: hanya mengembalikan ID dan tanggal konseling (tanpa catatan/hasil/tindak lanjut)
+    const result = await query(
+      `SELECT id, counseling_date, created_at
+       FROM counseling_reports
+       WHERE user_id = $1
+       ORDER BY counseling_date DESC, id DESC`,
+      [student.id]
+    );
+    res.json({ dates: result.rows });
+  } catch (err) {
+    res.status(500).json({ error: 'Gagal memuat tanggal riwayat konseling.' });
+  }
+});
+
 // Serve built React frontend in production (including /admin route)
 const clientDist = path.join(__dirname, '../client/dist');
 app.use(express.static(clientDist));

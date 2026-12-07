@@ -188,6 +188,21 @@ CREATE TABLE IF NOT EXISTS admin_announcement_views (
     last_viewed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(announcement_id, viewer_type, viewer_id)
 );
+
+CREATE TABLE IF NOT EXISTS counseling_reports (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    teacher_id INTEGER DEFAULT NULL,
+    teacher_name VARCHAR(120) DEFAULT 'Guru BK',
+    counseling_date VARCHAR(30) NOT NULL,
+    topic_title VARCHAR(150) NOT NULL DEFAULT 'Konseling Individual',
+    summary TEXT DEFAULT '',
+    result_notes TEXT NOT NULL,
+    follow_up TEXT DEFAULT '',
+    status VARCHAR(40) DEFAULT 'Selesai',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 `;
 
 const MIGRATION_COLUMNS = [
