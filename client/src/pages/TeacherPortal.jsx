@@ -363,6 +363,7 @@ export default function TeacherPortal() {
       return;
     }
     setSavingReport(true);
+    showNotification('loading', 'Menyimpan laporan hasil konseling...');
     try {
       const isEdit = reportModal.mode === 'edit' && reportModal.id;
       const endpoint = isEdit
@@ -374,14 +375,19 @@ export default function TeacherPortal() {
         body: JSON.stringify({
           userId: Number(reportModal.userId),
           counselingDate: reportModal.counselingDate,
-          topicTitle: reportModal.topicTitle,
+          topicTitle: reportModal.topicTitle?.trim() || 'Konseling Individual',
           summary: reportModal.summary,
           resultNotes: reportModal.resultNotes,
           followUp: reportModal.followUp,
           status: reportModal.status,
         }),
       });
-      const data = await res.json();
+      let data = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
       if (res.ok) {
         showNotification(
           'success',
@@ -392,10 +398,13 @@ export default function TeacherPortal() {
         setReportModal((prev) => ({ ...prev, show: false }));
         await loadAllData();
       } else {
-        showNotification('error', data.error || 'Gagal menyimpan laporan konseling.');
+        showNotification(
+          'error',
+          data.error || `Gagal menyimpan laporan konseling (HTTP ${res.status}).`
+        );
       }
     } catch (err) {
-      showNotification('error', err.message);
+      showNotification('error', err.message || 'Gagal menghubungi server.');
     } finally {
       setSavingReport(false);
     }

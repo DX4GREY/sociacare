@@ -159,15 +159,21 @@ function verifyToken(token) {
 }
 
 function getAuthUser(req) {
-  const token =
-    req.cookies?.sociacare_admin_token ||
-    req.cookies?.sociacare_teacher_token ||
-    req.headers['x-admin-token'] ||
-    req.headers['x-teacher-token'] ||
-    (req.headers.authorization?.startsWith('Bearer ')
+  const candidates = [
+    req.headers['x-admin-token'],
+    req.headers['x-teacher-token'],
+    req.headers.authorization?.startsWith('Bearer ')
       ? req.headers.authorization.slice(7).trim()
-      : null);
-  return verifyToken(token);
+      : null,
+    req.cookies?.sociacare_admin_token,
+    req.cookies?.sociacare_teacher_token,
+  ].filter(Boolean);
+
+  for (const token of candidates) {
+    const verified = verifyToken(token);
+    if (verified) return verified;
+  }
+  return null;
 }
 
 function requireAdmin(req, res, next) {
@@ -2742,7 +2748,8 @@ app.post('/api/admin/counseling-reports', requireTeacherOrAdmin, async (req, res
   try {
     const userId = Number(req.body?.userId || 0);
     const counselingDate = String(req.body?.counselingDate || '').trim().slice(0, 30);
-    const topicTitle = String(req.body?.topicTitle || 'Konseling Individual').trim().slice(0, 150);
+    const topicTitle =
+      String(req.body?.topicTitle || '').trim().slice(0, 150) || 'Konseling Individual';
     const summary = String(req.body?.summary || '').trim().slice(0, 4000);
     const resultNotes = String(req.body?.resultNotes || '').trim().slice(0, 6000);
     const followUp = String(req.body?.followUp || '').trim().slice(0, 4000);
@@ -2765,19 +2772,19 @@ app.post('/api/admin/counseling-reports', requireTeacherOrAdmin, async (req, res
     const insertRes = await query(
       `INSERT INTO counseling_reports
         (user_id, teacher_id, teacher_name, counseling_date, topic_title, summary, result_notes, follow_up, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       RETURNING *`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [userId, teacherId, teacherName, counselingDate, topicTitle, summary, resultNotes, followUp, status]
     );
 
+    const createdId = insertRes.rows?.[0]?.id || null;
     addServerLog(
       'TEACHER',
       `${teacherName} mencatat laporan hasil konseling untuk ${userRes.rows[0].name} (Tgl: ${counselingDate}).`
     );
-    res.status(201).json({ ok: true, report: insertRes.rows[0] });
+    res.status(201).json({ ok: true, id: createdId });
   } catch (err) {
     addServerLog('ERROR', `create counseling report error: ${err.message}`);
-    res.status(500).json({ error: 'Gagal menyimpan laporan hasil konseling.' });
+    res.status(500).json({ error: `Gagal menyimpan laporan hasil konseling: ${err.message}` });
   }
 });
 

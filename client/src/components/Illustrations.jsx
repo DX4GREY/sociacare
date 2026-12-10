@@ -1,36 +1,15 @@
 import React from 'react';
 
 export function SociaHeartLogo({ size = 34, className = '' }) {
-  const uniqueId = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const gradId = `sociaBlueGrad_${uniqueId}`;
-
   return (
-    <svg
+    <img
+      src="/sociacare-logo.jpg"
+      alt="Logo SociaCare AI"
       width={size}
       height={size}
-      viewBox="0 0 40 40"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-    >
-      <defs>
-        <linearGradient id={gradId} x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#3B82F6" />
-          <stop offset="1" stopColor="#1D4ED8" />
-        </linearGradient>
-      </defs>
-      {/* Solid fallback to guarantee background color is never blank/white on mobile/WebKit */}
-      <circle cx="20" cy="20" r="19" fill="#2563EB" />
-      <circle cx="20" cy="20" r="19" fill={`url(#${gradId})`} stroke="#D9ECFF" strokeWidth="1.5" />
-      <path
-        d="M20 29.2C20 29.2 10.5 23.2 10.5 16.3C10.5 13.2 12.9 10.8 15.8 10.8C17.6 10.8 19.2 11.7 20 13.1C20.8 11.7 22.4 10.8 24.2 10.8C27.1 10.8 29.5 13.2 29.5 16.3C29.5 23.2 20 29.2 20 29.2Z"
-        stroke="white"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="rgba(255,255,255,0.18)"
-      />
-    </svg>
+      style={{ width: size, height: size }}
+      className={`rounded-full object-cover shrink-0 shadow-xs border border-[#C5DDF6] ${className}`}
+    />
   );
 }
 
